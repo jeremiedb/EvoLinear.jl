@@ -24,7 +24,7 @@ A model type for constructing a EvoLinearRegressor, based on [EvoLinear.jl](http
     - `:mse`
     - `:logloss`
     - `:poisson`
-    - `:gamma`
+    - `:gamma`: gamma deviance. The Newton step uses the Fisher weight `2` (expected curvature under a log link). The gradient stays the observed deviance gradient.
     - `:tweedie`
 - `metric`:     The evaluation metric used to track evaluation data and serves as a basis for early stopping. Supported metrics are: 
   - `:mse`:     Mean squared error. Adapted for general regression models.
@@ -35,11 +35,13 @@ A model type for constructing a EvoLinearRegressor, based on [EvoLinear.jl](http
   - `:gamma`:   Gamma deviance. Adapted to regression problem on Gamma like, positively distributed targets.
   - `:tweedie`: Tweedie deviance. Adapted to regression problem on Tweedie like, positively distributed targets with probability mass at `y == 0`.
 - `nrounds=10`: maximum number of training rounds.
-- `eta=1`: Learning rate. Typically in the range `[1e-2, 1]`.
-- `L1=0`: Regularization penalty applied by shrinking to 0 weight update if update is < L1. No penalty if update > L1. Results in sparse feature selection. Typically in the `[0, 1]` range on normalized features.
-- `L2=0`: Regularization penalty applied to the squared of the weight update value. Restricts large parameter values. Typically in the `[0, 1]` range on normalized features.
+- `eta=1`: Learning rate on the coefficient step. Typically in the range `[1e-2, 1]`. The intercept is not scaled by `eta`.
+- `L1=0`: Soft threshold, in coefficient units, applied to each feature's diagonal Newton target. A target with absolute value at most `L1` is set to 0; a larger target is shrunk toward 0 by `L1`. The intercept is not penalized. Typically in the `[0, 1]` range on normalized features.
+- `L2=0`: Ridge penalty `(L2 * Σw / 2) * βⱼ²` on each coefficient, where `Σw` is the sum of observation weights. The Newton step adds `L2 * Σw * βⱼ` to the gradient and `L2 * Σw` to the curvature. The intercept is not penalized. Typically in the `[0, 1]` range on normalized features.
 - `seed::Int=123`: random seed.
-- `updater=:all`: training method. Only `:all` is supported at the moment. Gradients for each feature are computed simultaneously, then bias is updated based on all features update. 
+- `updater=:all`: training method. Only `:all` is supported. Each round takes a full Newton step on the unpenalized intercept, recomputes predictions, then updates every coefficient from that snapshot with a diagonal Newton step (`eta`, `L1`, and `L2` apply to the coefficients only).
+
+With the coefficients held fixed, that intercept step is the exact minimizer for squared error and the standard GLM Newton update for the other losses. Refitting it before the coefficients clears the residual offset, including when features are not centered. A coefficient or intercept whose curvature is numerically zero is left unchanged, so a zero column or a saturated probability cannot produce an infinite step.
 
 # Internal API
 

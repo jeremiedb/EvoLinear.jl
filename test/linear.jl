@@ -27,12 +27,12 @@ end
     dtrain.y = x * coef .+ rand(T, nobs) * T(0.1)
     target_name = :y
 
-    config = EvoLinearRegressor(nrounds=10, loss=:mse, L1=0, L2=1)
+    config = EvoLinearRegressor(nrounds=10, loss=:mse, L1=0, L2=0)
     m0 = EvoLinear.fit(config, dtrain; target_name, feature_names)
-    all(m0.coef .≈ coef)
+    @test m0.coef ≈ coef atol=0.05
 
     m0B = EvoLinear.fit(config, dtrain; target_name)
-    all(m0.coef .== m0B.coef)
+    @test m0.coef == m0B.coef
 
     m1, cache = EvoLinear.init(config, dtrain; target_name, feature_names)
     for i = 1:config.nrounds
@@ -75,6 +75,48 @@ end
     config = EvoLinearRegressor(nrounds=10, loss=:mse, L1=0, L2=10)
     m2 = EvoLinear.fit(config, dtrain; target_name, feature_names)
     @test sum(abs.(m2.coef)) < sum(abs.(m0.coef))
+end
+
+@testset "Penalty fixed point and intercept" begin
+    # Two orthogonal ±1 columns. Squared error, so one diagonal Newton step is exact.
+    n = 8
+    x1 = Float32[1, 1, 1, 1, -1, -1, -1, -1]
+    x2 = Float32[1, 1, -1, -1, 1, 1, -1, -1]
+    dtrain = DataFrame(x1=x1, x2=x2, y=2 .* x1 .+ Float32(0.2) .* x2)
+
+    m_ols = EvoLinear.fit(EvoLinearRegressor(nrounds=3, loss=:mse, eta=1, L1=0, L2=0), dtrain; target_name=:y)
+    @test m_ols.coef ≈ Float32[2, 0.2]
+    @test m_ols.bias ≈ 0 atol=1e-6
+
+    # β = 2 β_ols / (2 + L2) for this design. L2 = 2 → half the least-squares coefficients.
+    m_l2 = EvoLinear.fit(EvoLinearRegressor(nrounds=3, loss=:mse, eta=1, L1=0, L2=2), dtrain; target_name=:y)
+    @test m_l2.coef ≈ Float32[1, 0.1]
+    @test m_l2.bias ≈ 0 atol=1e-6
+
+    # Soft threshold of 0.5 keeps the strong feature, shrunk, and drops the weak one.
+    m_l1 = EvoLinear.fit(EvoLinearRegressor(nrounds=3, loss=:mse, eta=1, L1=Float32(0.5), L2=0), dtrain; target_name=:y)
+    @test m_l1.coef[1] ≈ Float32(1.5)
+    @test m_l1.coef[2] == 0
+    @test m_l1.bias ≈ 0 atol=1e-6
+
+    # The intercept takes a full unpenalized step even when eta, L1, and L2 would shrink coefficients.
+    n2 = 32
+    dint = DataFrame(x=zeros(Float32, n2), y=fill(Float32(3), n2))
+    m_int = EvoLinear.fit(
+        EvoLinearRegressor(nrounds=1, loss=:mse, eta=Float32(0.1), L1=5, L2=5),
+        dint;
+        target_name=:y,
+    )
+    @test m_int.bias ≈ 3
+    @test m_int.coef[1] == 0
+
+    # A zero column has no curvature. The step must stay finite and at zero.
+    dzero = DataFrame(x1=x1, x2=zeros(Float32, n), y=2 .* x1)
+    m_zero = EvoLinear.fit(EvoLinearRegressor(nrounds=3, loss=:mse, L1=0, L2=0), dzero; target_name=:y)
+    @test all(isfinite, m_zero.coef)
+    @test isfinite(m_zero.bias)
+    @test m_zero.coef[1] ≈ 2
+    @test m_zero.coef[2] == 0
 end
 
 
@@ -122,7 +164,8 @@ end
     target_name = :y
     weight_name = :w
 
-    config = EvoLinearRegressor(nrounds=10, loss=:poisson, L1=1e-2, L2=1e-3)
+    # Penalties are checked in the fixed-point test. L1 = 0.01 shrinks coefficients of this scale.
+    config = EvoLinearRegressor(nrounds=10, loss=:poisson, L1=0, L2=0)
     m = EvoLinear.fit(config, dtrain; target_name, feature_names, weight_name)
     p = m(dtrain)
 
@@ -148,7 +191,7 @@ end
     target_name = :y
     weight_name = :w
 
-    config = EvoLinearRegressor(nrounds=10, loss=:gamma, L1=1e-2, L2=1e-3)
+    config = EvoLinearRegressor(nrounds=10, loss=:gamma, L1=0, L2=0)
     m = EvoLinear.fit(config, dtrain; target_name, feature_names, weight_name)
     p = m(dtrain)
 
@@ -174,7 +217,7 @@ end
     target_name = :y
     weight_name = :w
 
-    config = EvoLinearRegressor(nrounds=10, loss=:tweedie, L1=1e-2, L2=1e-3)
+    config = EvoLinearRegressor(nrounds=10, loss=:tweedie, L1=0, L2=0)
     m = EvoLinear.fit(config, dtrain; target_name, feature_names, weight_name)
     p = m(dtrain)
 

@@ -4,7 +4,7 @@ using Base.Threads: @threads
 using LoopVectorization
 
 export Loss, MSE, LogLoss, Poisson, Gamma, Tweedie, loss_types
-export update_∇!, update_∇_bias!
+export residuals!, accumulate_diag!, hessian_constant
 
 abstract type Loss end
 struct MSE <: Loss end
@@ -23,148 +23,91 @@ const loss_types = Dict(
 
 
 """
-    update_∇!(L, ∇¹, ∇², x, y, p, w)
+    hessian_constant(L) -> Bool
 
-Update gradients w.r.t each feature. Each feature gradient update is dispatch according to the loss type (`mse`, `logistic`...).
+`true` when the per-row curvature does not depend on the current mean.
+The diagonal `Σ hᵢ xᵢⱼ²` is then filled once, at initialization.
 """
-function update_∇!(L, ∇¹, ∇², x, y::A, p::A, w::A) where {A}
+hessian_constant(::Type{MSE}) = true
+hessian_constant(::Type{Gamma}) = true
+hessian_constant(::Type{<:Loss}) = false
+
+"""
+    residuals!(L, g, h, y, p, w)
+
+Per-row gradient and curvature at the projected mean `p`.
+
+`gᵢ = ∂L/∂ηᵢ · wᵢ` and `hᵢ = ∂²L/∂ηᵢ² · wᵢ`. Feature gradients are `X′ g`.
+The diagonal curvature is [`accumulate_diag!`](@ref). `p` is on the mean
+scale: identity, sigmoid, or `exp`.
+"""
+function residuals! end
+
+# Squared error. Curvature is constant.
+function residuals!(::Type{MSE}, g, h, y, p, w)
+    @turbo for i in eachindex(y)
+        g[i] = 2 * (p[i] - y[i]) * w[i]
+        h[i] = 2 * w[i]
+    end
+    return nothing
+end
+
+# Log loss. p is the predicted probability.
+function residuals!(::Type{LogLoss}, g, h, y, p, w)
+    @turbo for i in eachindex(y)
+        g[i] = (p[i] - y[i]) * w[i]
+        h[i] = p[i] * (1 - p[i]) * w[i]
+    end
+    return nothing
+end
+
+# Poisson deviance on the log link. p = exp(η).
+# D = 2 (y log(y/μ) + μ - y), ∂D/∂η = 2(μ - y), ∂²D/∂η² = 2μ.
+function residuals!(::Type{Poisson}, g, h, y, p, w)
+    @turbo for i in eachindex(y)
+        g[i] = 2 * (p[i] - y[i]) * w[i]
+        h[i] = 2 * p[i] * w[i]
+    end
+    return nothing
+end
+
+# Gamma deviance on the log link. p = exp(η).
+# Gradient is the observed ∂D/∂η = 2(1 - y/μ). Curvature is the Fisher
+# weight 2, which does not depend on μ. The observed weight 2y/μ is unstable
+# for small μ; the score equation is unchanged.
+function residuals!(::Type{Gamma}, g, h, y, p, w)
+    @turbo for i in eachindex(y)
+        g[i] = 2 * (1 - y[i] / p[i]) * w[i]
+        h[i] = 2 * w[i]
+    end
+    return nothing
+end
+
+# Tweedie deviance at ρ = 1.5, on the log link. p = exp(η).
+function residuals!(::Type{Tweedie}, g, h, y, p, w)
+    rho = eltype(p)(1.5)
+    @turbo for i in eachindex(y)
+        p2 = p[i]^(2 - rho)
+        p1 = p[i]^(1 - rho)
+        g[i] = 2 * (p2 - y[i] * p1) * w[i]
+        h[i] = 2 * ((2 - rho) * p2 - (1 - rho) * y[i] * p1) * w[i]
+    end
+    return nothing
+end
+
+"""
+    accumulate_diag!(∇², x, h)
+
+Diagonal curvature `∇²[j] = Σᵢ hᵢ xᵢⱼ²`.
+"""
+function accumulate_diag!(∇², x, h)
     @threads for feat in axes(x, 2)
-        update_∇!(L, ∇¹, ∇², x, y, p, w, feat)
+        ∇2 = zero(eltype(h))
+        @turbo for i in axes(x, 1)
+            ∇2 += h[i] * x[i, feat]^2
+        end
+        ∇²[feat] = ∇2
     end
-    return nothing
-end
-
-###################################
-# linear
-###################################
-function update_∇!(::Type{MSE}, ∇¹, ∇², x, y, p, w, feat)
-    ∇1, ∇2 = zero(eltype(p)), zero(eltype(p))
-    @turbo for i in axes(x, 1)
-        ∇1 += 2 * (p[i] - y[i]) * x[i, feat] * w[i]
-        ∇2 += 2 * x[i, feat]^2 * w[i]
-    end
-    ∇¹[feat] = ∇1
-    ∇²[feat] = ∇2
-    return nothing
-end
-function update_∇_bias!(::Type{MSE}, ∇_bias, x, y, p, w)
-    ∇1, ∇2 = zero(eltype(p)), zero(eltype(p))
-    @turbo for i in axes(x, 1)
-        ∇1 += 2 * (p[i] - y[i]) * w[i]
-        ∇2 += 2 * w[i]
-    end
-    ∇_bias[1] = ∇1
-    ∇_bias[2] = ∇2
-    return nothing
-end
-
-###################################
-# LogLoss
-###################################
-function update_∇!(::Type{LogLoss}, ∇¹, ∇², x, y, p, w, feat)
-    ∇1, ∇2 = zero(eltype(p)), zero(eltype(p))
-    @turbo for i in axes(x, 1)
-        ∇1 += (p[i] - y[i]) * x[i, feat] * w[i]
-        ∇2 += p[i] * (1 - p[i]) * x[i, feat]^2 * w[i]
-    end
-    ∇¹[feat] = ∇1
-    ∇²[feat] = ∇2
-    return nothing
-end
-function update_∇_bias!(::Type{LogLoss}, ∇_bias, x, y, p, w)
-    ∇1, ∇2 = zero(eltype(p)), zero(eltype(p))
-    @turbo for i in axes(x, 1)
-        ∇1 += (p[i] - y[i]) * w[i]
-        ∇2 += p[i] * (1 - p[i]) * w[i]
-    end
-    ∇_bias[1] = ∇1
-    ∇_bias[2] = ∇2
-    return nothing
-end
-
-###################################
-# Poisson
-# Deviance = 2 * (y * log(y/μ) + μ - y)
-# https://www.casact.org/sites/default/files/old/rpm_2013_handouts_paper_1497_handout_795_0.pdf
-# The prediction p is assumed to be on the projected basis (exp(pred_linear))
-# Derivative is w.r.t to β on the linear basis
-###################################
-function update_∇!(::Type{Poisson}, ∇¹, ∇², x, y, p, w, feat)
-    ∇1, ∇2 = zero(eltype(p)), zero(eltype(p))
-    @turbo for i in axes(x, 1)
-        ∇1 += 2 * (p[i] - y[i]) * x[i, feat] * w[i]
-        ∇2 += 2 * p[i] * x[i, feat]^2 * w[i]
-    end
-    ∇¹[feat] = ∇1
-    ∇²[feat] = ∇2
-    return nothing
-end
-function update_∇_bias!(::Type{Poisson}, ∇_bias, x, y, p, w)
-    ∇1, ∇2 = zero(eltype(p)), zero(eltype(p))
-    @turbo for i in axes(x, 1)
-        ∇1 += 2 * (p[i] - y[i]) * w[i]
-        ∇2 += 2 * p[i] * w[i]
-    end
-    ∇_bias[1] = ∇1
-    ∇_bias[2] = ∇2
-    return nothing
-end
-
-###################################
-# Gamma
-# Deviance = 2 * (log(μ/y) + y/μ - 1)
-# https://www.casact.org/sites/default/files/old/rpm_2013_handouts_paper_1497_handout_795_0.pdf
-# The prediction p is assumed to be on the projected basis (exp(pred_linear))
-# Derivative is w.r.t to β on the linear basis
-###################################
-function update_∇!(::Type{Gamma}, ∇¹, ∇², x, y, p, w, feat)
-    ∇1, ∇2 = zero(eltype(p)), zero(eltype(p))
-    @turbo for i in axes(x, 1)
-        ∇1 += 2 * (1 - y[i] / p[i]) * x[i, feat] * w[i]
-        ∇2 += 2 * y[i] / p[i] * x[i, feat]^2 * w[i]
-    end
-    ∇¹[feat] = ∇1
-    ∇²[feat] = ∇2
-    return nothing
-end
-function update_∇_bias!(::Type{Gamma}, ∇_bias, x, y, p, w)
-    ∇1, ∇2 = zero(eltype(p)), zero(eltype(p))
-    @turbo for i in axes(x, 1)
-        ∇1 += 2 * (1 - y[i] / p[i]) * w[i]
-        ∇2 += 2 * y[i] / p[i] * w[i]
-    end
-    ∇_bias[1] = ∇1
-    ∇_bias[2] = ∇2
-    return nothing
-end
-
-###################################
-# Tweedie
-# Deviance = 2 * (y²⁻ᵖ/(1-p)(2-p) - yμ¹⁻ᵖ/(1-p) + μ²⁻ᵖ/(2-p))
-# https://www.casact.org/sites/default/files/old/rpm_2013_handouts_paper_1497_handout_795_0.pdf
-# The prediction p is assumed to be on the projected basis (exp(pred_linear))
-# Derivative is w.r.t to β on the linear basis
-###################################
-function update_∇!(::Type{Tweedie}, ∇¹, ∇², x, y, p, w, feat)
-    rho = eltype(p)(1.5)
-    ∇1, ∇2 = zero(eltype(p)), zero(eltype(p))
-    @turbo for i in axes(x, 1)
-        ∇1 += 2 * (p[i]^(2 - rho) - y[i] * p[i]^(1 - rho)) * x[i, feat] * w[i]
-        ∇2 += 2 * ((2 - rho) * p[i]^(2 - rho) - (1 - rho) * y[i] * p[i]^(1 - rho)) * x[i, feat]^2 * w[i]
-    end
-    ∇¹[feat] = ∇1
-    ∇²[feat] = ∇2
-    return nothing
-end
-function update_∇_bias!(::Type{Tweedie}, ∇_bias, x, y, p, w)
-    rho = eltype(p)(1.5)
-    ∇1, ∇2 = zero(eltype(p)), zero(eltype(p))
-    @turbo for i in axes(x, 1)
-        ∇1 += 2 * (p[i]^(2 - rho) - y[i] * p[i]^(1 - rho)) * w[i]
-        ∇2 += 2 * ((2 - rho) * p[i]^(2 - rho) - (1 - rho) * y[i] * p[i]^(1 - rho)) * w[i]
-    end
-    ∇_bias[1] = ∇1
-    ∇_bias[2] = ∇2
     return nothing
 end
 

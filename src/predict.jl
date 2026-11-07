@@ -9,14 +9,21 @@ function predict(m::EvoLinearModel{L}, data; proj::Bool=true) where {L}
 end
 
 function (m::EvoLinearModel{L})(x::AbstractMatrix; proj::Bool=true) where {L}
-    p = x * m.coef .+ m.bias
+    p = Vector{eltype(x)}(undef, size(x, 1))
+    _linpred!(p, m, x)
     proj ? proj!(L, p) : nothing
     return p
 end
 function (m::EvoLinearModel{L})(p::AbstractVector, x::AbstractMatrix; proj::Bool=true) where {L}
-    p .= x * m.coef .+ m.bias
+    _linpred!(p, m, x)
     proj ? proj!(L, p) : nothing
     return nothing
+end
+
+function _linpred!(p, m, x)
+    mul!(p, x, m.coef)
+    p .+= m.bias
+    return p
 end
 function (m::EvoLinearModel{L})(data; proj::Bool=true) where {L}
 
@@ -32,7 +39,8 @@ function (m::EvoLinearModel{L})(data; proj::Bool=true) where {L}
         @views x[:, j] .= Tables.getcolumn(data, feature_names[j])
     end
 
-    p = x * m.coef .+ m.bias
+    p = Vector{T}(undef, nobs)
+    _linpred!(p, m, x)
     proj ? proj!(L, p) : nothing
     return p
 end
@@ -52,5 +60,18 @@ function proj!(::L, p) where {L<:Type{LogLoss}}
 end
 function proj!(::L, p) where {L<:Union{Type{Poisson},Type{Gamma},Type{Tweedie}}}
     p .= exp.(p)
+    return nothing
+end
+
+function project!(::L, p, η) where {L<:Type{MSE}}
+    p .= η
+    return nothing
+end
+function project!(::L, p, η) where {L<:Type{LogLoss}}
+    @. p = sigmoid(η)
+    return nothing
+end
+function project!(::L, p, η) where {L<:Union{Type{Poisson},Type{Gamma},Type{Tweedie}}}
+    @. p = exp(η)
     return nothing
 end

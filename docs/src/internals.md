@@ -3,5 +3,5 @@
 ## Others
 
 ```@docs
-EvoLinear.Losses.update_∇!
+EvoLinear.Losses.residuals!
 ```

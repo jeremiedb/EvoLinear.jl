@@ -1,6 +1,7 @@
 module EvoLinear
 
 import Base.Threads: @threads
+import LinearAlgebra: mul!
 import Statistics: mean, std
 import Tables
 import Random
