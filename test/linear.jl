@@ -221,9 +221,67 @@ end
     m = EvoLinear.fit(config, dtrain; target_name, feature_names, weight_name)
     p = m(dtrain)
 
+    @test m.loss == EvoLinear.Tweedie()
     metric = EvoLinear.Metrics.tweedie_deviance(p, dtrain[!, target_name])
     metric_w = EvoLinear.Metrics.tweedie_deviance(p, dtrain[!, target_name], dtrain[!, weight_name])
 
     @test metric ≈ metric_w
     @test metric < 0.01
+end
+
+@testset "Huber" begin
+    x1 = Float32[1, 1, 1, 1, -1, -1, -1, -1]
+    x2 = Float32[1, 1, -1, -1, 1, 1, -1, -1]
+    dtrain = DataFrame(x1=x1, x2=x2, y=2 .* x1 .+ Float32(0.2) .* x2)
+    kw = (; nrounds=3, eta=1, L1=0, L2=0)
+    m_mse = EvoLinear.fit(EvoLinearRegressor(; loss=:mse, kw...), dtrain; target_name=:y)
+    m_h = EvoLinear.fit(EvoLinearRegressor(; loss=:huber, delta=1f6, kw...), dtrain; target_name=:y)
+    @test m_h.coef ≈ m_mse.coef
+    @test m_h.bias ≈ m_mse.bias atol=1e-5
+
+    # Seven inliers at 0 and one outlier at 100. δ = 1, so one Newton step
+    # lands on b = δ / n_inliers = 1/7 and stays there.
+    y = zeros(Float32, 8)
+    y[end] = 100
+    dloc = DataFrame(x=zeros(Float32, 8), y=y)
+    m_loc = EvoLinear.fit(EvoLinearRegressor(nrounds=3, loss=:huber, delta=1), dloc; target_name=:y)
+    @test m_loc.bias ≈ 1 / 7
+    @test m_loc.coef[1] == 0
+
+    @test m_h.loss == EvoLinear.Huber(1f6)
+    @test m_mse.loss == EvoLinear.MSE()
+    @test m_loc.loss == EvoLinear.Huber(1)
+
+    p = Float32[0.5, 2]
+    yy = zeros(Float32, 2)
+    huber = EvoLinear.Metrics.HuberMetric(1)
+    @test huber(p, yy) ≈ (0.25 + 3) / 2
+    w = Float32[1, 3]
+    @test huber(p, yy, w) ≈ (0.25 + 9) / 4
+    @test huber(p, yy, ones(Float32, 2)) ≈ huber(p, yy)
+    @test_throws ArgumentError EvoLinear.Huber(0)
+    @test_throws ArgumentError EvoLinear.Metrics.HuberMetric(0)
+    @test_throws ErrorException EvoLinearRegressor(loss=:huber, delta=0)
+    @test_throws ErrorException EvoLinearRegressor(loss=:huber, delta=-1)
+end
+
+@testset "Interface" begin
+    @test_throws ErrorException EvoLinearRegressor(loss=:logistic)
+    @test_throws ErrorException EvoLinearRegressor(loss=:linear)
+    @test_throws ErrorException EvoLinearRegressor(early_stopping_tolerance=-0.1)
+    @test_throws ErrorException EvoLinearRegressor(early_stopping_rounds=-1)
+
+    x1 = Float32[1, 1, 1, 1, -1, -1, -1, -1]
+    d = DataFrame(x1=x1, y=2 .* x1)
+    kw = (; target_name=:y, deval=d, verbosity=0)
+    m_tol = EvoLinear.fit(
+        EvoLinearRegressor(nrounds=5, eta=1, L1=0, L2=0, early_stopping_rounds=1, early_stopping_tolerance=1e9),
+        d; kw...,
+    )
+    m_tight = EvoLinear.fit(
+        EvoLinearRegressor(nrounds=5, eta=1, L1=0, L2=0, early_stopping_rounds=1, early_stopping_tolerance=0),
+        d; kw...,
+    )
+    @test m_tol.info[:nrounds] == 1
+    @test m_tight.info[:nrounds] == 2
 end

@@ -4,24 +4,41 @@ function MMI.fit(learner::EvoLinearRegressor, verbosity::Int, A, y, w=nothing)
     while m.info[:nrounds] < learner.nrounds
         fit!(m, cache, learner)
     end
-    report = (coef=m.coef, bias=m.bias, names=m.info[:feature_names])
-    return m, cache, report
+    report = _mlj_report(m)
+    return m, (cache=cache, model=deepcopy(learner)), report
 end
 
-function okay_to_continue(config, m, cache)
-    return config.nrounds - m.info[:nrounds] >= 0
+"""
+    okay_to_continue(model, fitresult, cache)
+
+Whether `MMI.update` may extend the existing fit instead of retraining.
+
+Boosting can only append rounds to an existing coefficient path, so continuing is valid only
+when the requested model differs from the fitted one in `nrounds` alone, and `nrounds` has not
+been reduced below the rounds already taken. Any other hyperparameter change requires a cold
+restart, since the coefficients already fitted were updated under the previous values.
+"""
+function okay_to_continue(model, fitresult, cache)
+    return MMI.is_same_except(model, cache.model, :nrounds) &&
+           model.nrounds >= fitresult.info[:nrounds]
 end
 
 function MMI.update(learner::EvoLinearRegressor, verbosity::Integer, m, cache, A, y, w=nothing)
     if okay_to_continue(learner, m, cache)
         while m.info[:nrounds] < learner.nrounds
-            fit!(m, cache, learner)
+            fit!(m, cache.cache, learner)
         end
-        report = (coef=m.coef, bias=m.bias, names=m.info[:feature_names])
+        cache = (cache=cache.cache, model=deepcopy(learner))
+        report = _mlj_report(m)
     else
-        m, cache, report = fit(learner, verbosity, A, y, w)
+        m, cache, report = MMI.fit(learner, verbosity, A, y, w)
     end
     return m, cache, report
+end
+
+function _mlj_report(m)
+    names = m.info[:feature_names]
+    return (coef=m.coef, bias=m.bias, features=names, names=names)
 end
 
 predict(::EvoLinearRegressor, m::EvoLinearModel, A) = m(A)

@@ -2,7 +2,59 @@ module Metrics
 
 using LoopVectorization
 
-export metric_dict, is_maximise
+export Metric, metric_dict, is_maximise, get_metric, HuberMetric, TweedieMetric
+
+abstract type Metric end
+
+struct MSEMetric <: Metric end
+struct RMSEMetric <: Metric end
+struct MAEMetric <: Metric end
+struct LogLossMetric <: Metric end
+struct PoissonMetric <: Metric end
+struct GammaMetric <: Metric end
+
+"""
+    TweedieMetric(ρ=1.5)
+    (m::TweedieMetric)(p, y)
+    (m::TweedieMetric)(p, y, w)
+
+Tweedie deviance at power `ρ`.
+𝐷 = 2 * (y²⁻ʳʰᵒ/(1-rho)(2-rho) - yμ¹⁻ʳʰᵒ/(1-rho) + μ²⁻ʳʰᵒ/(2-rho))
+
+# Arguments
+
+- `p`: predicted value. Assumes that p is on a projected basis (ie. in the `[0-Inf]` range).
+- `y`: observed target variable.
+- `w`: vector of weights.
+"""
+struct TweedieMetric{T<:AbstractFloat} <: Metric
+    ρ::T
+end
+TweedieMetric(ρ::Real=1.5f0) = TweedieMetric{Float32}(Float32(ρ))
+
+"""
+    HuberMetric(δ=1)
+    (m::HuberMetric)(p, y)
+    (m::HuberMetric)(p, y, w)
+
+Huber evaluation metric, on the same scale as squared error.
+Residuals within `δ` contribute `r²`. Larger residuals contribute `2 δ |r| - δ²`.
+`δ` is a positive threshold, in the units of `y`.
+
+# Arguments
+
+- `p`: predicted value, on the same scale as `y`.
+- `y`: observed target variable.
+- `w`: vector of weights.
+"""
+struct HuberMetric{T<:AbstractFloat} <: Metric
+    δ::T
+    function HuberMetric{T}(δ::Real) where {T<:AbstractFloat}
+        δ > 0 || throw(ArgumentError("Huber δ must be positive. Got $δ."))
+        return new{T}(T(δ))
+    end
+end
+HuberMetric(δ::Real=1) = HuberMetric{Float32}(δ)
 
 """
     mse(p, y)
@@ -16,14 +68,15 @@ Mean squared error evaluation metric.
 - `y`: observed target variable.
 - `w`: vector of weights.
 """
-function mse(p, y)
+const mse = MSEMetric()
+function (::MSEMetric)(p, y)
     metric = zero(eltype(p))
     @turbo for i in eachindex(y)
         metric += (y[i] - p[i])^2
     end
     return metric / length(p)
 end
-function mse(p, y, w)
+function (::MSEMetric)(p, y, w)
     metric = zero(eltype(p))
     @turbo for i in eachindex(y)
         metric += (y[i] - p[i])^2 * w[i]
@@ -43,9 +96,9 @@ Root-Mean squared error evaluation metric.
 - `y`: observed target variable.
 - `w`: vector of weights
 """
-rmse(p, y) = sqrt(mse(p, y))
-rmse(p, y, w) = sqrt(mse(p, y, w))
-
+const rmse = RMSEMetric()
+(::RMSEMetric)(p, y) = sqrt(mse(p, y))
+(::RMSEMetric)(p, y, w) = sqrt(mse(p, y, w))
 
 """
     mae(p, y)
@@ -59,14 +112,15 @@ Mean absolute error evaluation metric.
 - `y`: observed target variable.
 - `w`: vector of weights.
 """
-function mae(p, y)
+const mae = MAEMetric()
+function (::MAEMetric)(p, y)
     metric = zero(eltype(p))
     @turbo for i in eachindex(y)
         metric += abs(y[i] - p[i])
     end
     return metric / length(p)
 end
-function mae(p, y, w)
+function (::MAEMetric)(p, y, w)
     metric = zero(eltype(p))
     @turbo for i in eachindex(y)
         metric += abs(y[i] - p[i]) * w[i]
@@ -87,7 +141,8 @@ ylog(p) + (1-y)log(1-p)
 - `y`: observed target variable.
 - `w`: vector of weights.
 """
-function logloss(p, y)
+const logloss = LogLossMetric()
+function (::LogLossMetric)(p, y)
     ϵ = eps(eltype(y)(1e-7))
     metric = zero(eltype(p))
     @turbo for i in eachindex(y)
@@ -95,7 +150,7 @@ function logloss(p, y)
     end
     return metric / length(p)
 end
-function logloss(p, y, w)
+function (::LogLossMetric)(p, y, w)
     ϵ = eps(eltype(y)(1e-7))
     metric = zero(eltype(p))
     @turbo for i in eachindex(y)
@@ -117,7 +172,8 @@ Poisson deviance evaluation metric.
 - `y`: observed target variable.
 - `w`: vector of weights.
 """
-function poisson_deviance(p, y)
+const poisson_deviance = PoissonMetric()
+function (::PoissonMetric)(p, y)
     ϵ = eps(eltype(p)(1e-7))
     metric = zero(eltype(p))
     @turbo for i in eachindex(y)
@@ -125,7 +181,7 @@ function poisson_deviance(p, y)
     end
     return metric / length(p)
 end
-function poisson_deviance(p, y, w)
+function (::PoissonMetric)(p, y, w)
     ϵ = eps(eltype(p)(1e-7))
     metric = zero(eltype(p))
     @turbo for i in eachindex(y)
@@ -147,14 +203,15 @@ Gamma deviance evaluation metric.
 - `y`: observed target variable.
 - `w`: vector of weights.
 """
-function gamma_deviance(p, y)
+const gamma_deviance = GammaMetric()
+function (::GammaMetric)(p, y)
     metric = zero(eltype(p))
     @turbo for i in eachindex(y)
         metric += 2 * (log(p[i] / y[i]) + y[i] / p[i] - 1)
     end
     return metric / length(p)
 end
-function gamma_deviance(p, y, w)
+function (::GammaMetric)(p, y, w)
     metric = zero(eltype(p))
     @turbo for i in eachindex(y)
         metric += 2 * (log(p[i] / y[i]) + y[i] / p[i] - 1) * w[i]
@@ -166,25 +223,19 @@ end
     tweedie_deviance(p, y)
     tweedie_deviance(p, y, w)
 
-Tweedie deviance evaluation metric. Fixed rho (ρ) of 1.5.
-𝐷 = 2 * (y²⁻ʳʰᵒ/(1-rho)(2-rho) - yμ¹⁻ʳʰᵒ/(1-rho) + μ²⁻ʳʰᵒ/(2-rho))
-
-# Arguments
-
-- `p`: predicted value. Assumes that p is on a projected basis (ie. in the `[0-Inf]` range).
-- `y`: observed target variable.
-- `w`: vector of weights.
+Tweedie deviance at the default power `ρ = 1.5`. Same evaluation as [`TweedieMetric`](@ref).
 """
-function tweedie_deviance(p, y)
-    rho = eltype(p)(1.5)
+const tweedie_deviance = TweedieMetric()
+function (m::TweedieMetric)(p, y)
+    rho = eltype(p)(m.ρ)
     metric = zero(eltype(p))
     @turbo for i in eachindex(y)
         metric += 2 * (y[i]^(2 - rho) / (1 - rho) / (2 - rho) - y[i] * p[i]^(1 - rho) / (1 - rho) + p[i]^(2 - rho) / (2 - rho))
     end
     return metric / length(p)
 end
-function tweedie_deviance(p, y, w)
-    rho = eltype(p)(1.5)
+function (m::TweedieMetric)(p, y, w)
+    rho = eltype(p)(m.ρ)
     metric = zero(eltype(p))
     @turbo for i in eachindex(y)
         metric += 2 * (y[i]^(2 - rho) / (1 - rho) / (2 - rho) - y[i] * p[i]^(1 - rho) / (1 - rho) + p[i]^(2 - rho) / (2 - rho)) * w[i]
@@ -192,22 +243,48 @@ function tweedie_deviance(p, y, w)
     return metric / sum(w)
 end
 
-const metric_dict = Dict(
+function (m::HuberMetric)(p, y)
+    δ = eltype(p)(m.δ)
+    metric = zero(eltype(p))
+    @turbo for i in eachindex(y)
+        r = y[i] - p[i]
+        ar = abs(r)
+        metric += ifelse(ar <= δ, r^2, 2 * δ * ar - δ^2)
+    end
+    return metric / length(p)
+end
+function (m::HuberMetric)(p, y, w)
+    δ = eltype(p)(m.δ)
+    metric = zero(eltype(p))
+    @turbo for i in eachindex(y)
+        r = y[i] - p[i]
+        ar = abs(r)
+        metric += ifelse(ar <= δ, r^2, 2 * δ * ar - δ^2) * w[i]
+    end
+    return metric / sum(w)
+end
+
+const metric_dict = Dict{Symbol,Metric}(
     :mse => mse,
     :rmse => rmse,
     :mae => mae,
     :logloss => logloss,
     :poisson => poisson_deviance,
     :gamma => gamma_deviance,
-    :tweedie => tweedie_deviance
+    :tweedie => tweedie_deviance,
+    :huber => HuberMetric(),
 )
 
-is_maximise(::typeof(mse)) = false
-is_maximise(::typeof(rmse)) = false
-is_maximise(::typeof(mae)) = false
-is_maximise(::typeof(logloss)) = false
-is_maximise(::typeof(poisson_deviance)) = false
-is_maximise(::typeof(gamma_deviance)) = false
-is_maximise(::typeof(tweedie_deviance)) = false
+"""
+    get_metric(name, hp) -> Metric
+
+Metric instance for `name`. `hp` is the hyperparameter source.
+`HuberMetric` reads `hp.delta`. Other metrics take no parameters from `hp`.
+"""
+get_metric(name::Symbol, hp) = build_metric(metric_dict[name], hp)
+build_metric(::HuberMetric, hp) = HuberMetric(hp.delta)
+build_metric(m::Metric, hp) = m
+
+is_maximise(::Metric) = false
 
 end # module

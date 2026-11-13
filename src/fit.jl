@@ -40,7 +40,7 @@ function init(learner::EvoLinearRegressor; features, target, weight=nothing)
     end
 
     y = convert(Vector{T}, target)
-    w = isnothing(weight) ? ones(T, nobs) : V{T}(weight)
+    w = isnothing(weight) ? ones(T, nobs) : convert(Vector{T}, weight)
     ∑w = sum(w)
 
     info = Dict(
@@ -49,9 +49,9 @@ function init(learner::EvoLinearRegressor; features, target, weight=nothing)
         :target_name => nothing,
         :weight_name => nothing)
 
-    L = loss_types[learner.loss]
-    cache = make_cache(L, x, y, w, ∑w)
-    m = EvoLinearModel(L; coef=zeros(T, size(x, 2)), bias=zero(T), info=info)
+    loss = build_loss(learner)
+    cache = make_cache(loss, x, y, w, ∑w)
+    m = EvoLinearModel(loss; coef=zeros(T, size(x, 2)), bias=zero(T), info=info)
 
     return m, cache
 end
@@ -99,42 +99,38 @@ function init(learner::EvoLinearRegressor, dtrain; target_name, feature_names=no
         :target_name => target_name,
         :weight_name => weight_name)
 
-    L = loss_types[learner.loss]
-    cache = make_cache(L, x, y, w, ∑w)
-    m = EvoLinearModel(L; coef=zeros(T, size(x, 2)), bias=zero(T), info=info)
+    loss = build_loss(learner)
+    cache = make_cache(loss, x, y, w, ∑w)
+    m = EvoLinearModel(loss; coef=zeros(T, size(x, 2)), bias=zero(T), info=info)
 
     return m, cache
 end
 
 
 """
-    function fit(
+    fit(
         learner::EvoLinearRegressor,
         dtrain;
-        feature_names,
         target_name,
+        feature_names=nothing,
         weight_name=nothing,
         deval=nothing,
-        metric=nothing,
         print_every_n=9999,
-        early_stopping_rounds=9999,
-        verbosity=1
+        verbosity=1,
     )
 
-Provided a `config`, `EvoLinear.fit` takes `x` and `y` as features and target inputs, plus optionally `w` as weights and train a Linear boosted model.
-
-# Arguments
-- `learner::EvoLinearRegressor`: 
-- `dtrain`: A `Tables.jl` compatible table containing the feature, target and optionally weight variables.
+Train a linear boosted model. `dtrain` is a `Tables.jl` table containing the features, the target, and optionally a weight column.
 
 # Keyword arguments
 
-- `target_name: 
-- `feature_names=nothing: 
-- `weight_name=nothing: 
-- `deval=nothing: 
-- `print_every_n=9999: 
-- `verbosity=1: 
+- `target_name`: target column.
+- `feature_names=nothing`: feature columns. When omitted, every real column other than the target and the weight is used.
+- `weight_name=nothing`: optional sample-weight column.
+- `deval=nothing`: optional evaluation table for the metric and early stopping.
+- `print_every_n=9999`: log the evaluation metric every this many rounds.
+- `verbosity=1`: `0` stays silent.
+
+The metric, `early_stopping_rounds`, and `early_stopping_tolerance` come from `learner`, not from `fit` keywords.
 """
 function fit(
     learner::EvoLinearRegressor,
@@ -155,6 +151,7 @@ function fit(
             learner.metric,
             maximise=is_maximise(cb.feval),
             learner.early_stopping_rounds,
+            learner.early_stopping_tolerance,
         )
         update_logger!(logger, m, cb, 0)
         (verbosity > 0) && @info "initialization" metric = logger[:metrics][end]

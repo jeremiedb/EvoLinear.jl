@@ -4,14 +4,6 @@ ML library implementing linear boosting with L1 and L2 regularization.
 
 For tree based boosting, consider [EvoTrees.jl](https://github.com/Evovest/EvoTrees.jl).
 
-Supported loss functions:
-
-- `mse`: mean squared-error regression
-- `logloss`: logistic regression
-- `poisson`
-- `gamma`:
-- `tweedie`:
-
 ## Installation
 
 ```
