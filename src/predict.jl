@@ -3,22 +3,29 @@
 
 Predictions from an EvoLinear model.
 """
-function predict(m::EvoLinearModel{L}, data; proj::Bool=true) where {L}
+function predict(m::EvoLinearModel, data; proj::Bool=true)
     p = m(data; proj)
     return p
 end
 
-function (m::EvoLinearModel{L})(x::AbstractMatrix; proj::Bool=true) where {L}
-    p = x * m.coef .+ m.bias
-    proj ? proj!(L, p) : nothing
+function (m::EvoLinearModel)(x::AbstractMatrix; proj::Bool=true)
+    p = Vector{eltype(x)}(undef, size(x, 1))
+    _linpred!(p, m, x)
+    proj ? proj!(m.loss, p) : nothing
     return p
 end
-function (m::EvoLinearModel{L})(p::AbstractVector, x::AbstractMatrix; proj::Bool=true) where {L}
-    p .= x * m.coef .+ m.bias
-    proj ? proj!(L, p) : nothing
+function (m::EvoLinearModel)(p::AbstractVector, x::AbstractMatrix; proj::Bool=true)
+    _linpred!(p, m, x)
+    proj ? proj!(m.loss, p) : nothing
     return nothing
 end
-function (m::EvoLinearModel{L})(data; proj::Bool=true) where {L}
+
+function _linpred!(p, m, x)
+    mul!(p, x, m.coef)
+    p .+= m.bias
+    return p
+end
+function (m::EvoLinearModel)(data; proj::Bool=true)
 
     Tables.istable(data) || error("data must be Table compatible")
 
@@ -32,25 +39,39 @@ function (m::EvoLinearModel{L})(data; proj::Bool=true) where {L}
         @views x[:, j] .= Tables.getcolumn(data, feature_names[j])
     end
 
-    p = x * m.coef .+ m.bias
-    proj ? proj!(L, p) : nothing
+    p = Vector{T}(undef, nobs)
+    _linpred!(p, m, x)
+    proj ? proj!(m.loss, p) : nothing
     return p
 end
 
 
 """
-    proj!(::L, p)
+    proj!(loss, p)
 
 Performs a reprojection from raw linear basis to loss-specific actual prediction.
 """
-function proj!(::L, p) where {L<:Type{MSE}}
+function proj!(::Union{MSE,Huber}, p)
     return nothing
 end
-function proj!(::L, p) where {L<:Type{LogLoss}}
+function proj!(::LogLoss, p)
     p .= sigmoid.(p)
     return nothing
 end
-function proj!(::L, p) where {L<:Union{Type{Poisson},Type{Gamma},Type{Tweedie}}}
+function proj!(::Union{Poisson,Gamma,Tweedie}, p)
     p .= exp.(p)
+    return nothing
+end
+
+function project!(::Union{MSE,Huber}, p, η)
+    p .= η
+    return nothing
+end
+function project!(::LogLoss, p, η)
+    @. p = sigmoid(η)
+    return nothing
+end
+function project!(::Union{Poisson,Gamma,Tweedie}, p, η)
+    @. p = exp(η)
     return nothing
 end

@@ -10,7 +10,7 @@ end
 """
     update_∇!(L, ∇¹, ∇², x, y, p, w)
 
-Update gradients w.r.t each feature. Each feature gradient update is dispatch according to the loss type (`mse`, `logistic`...).
+Update gradients w.r.t. each feature. Each feature gradient update is dispatched according to the loss type (`mse`, `logistic`...).
 """
 function update_∇!(L, ∇¹, ∇², x, y::A, p::A, w::A) where {A}
     @threads for feat in axes(x, 2)
@@ -72,7 +72,7 @@ end
 # Deviance = 2 * (y * log(y/μ) + μ - y)
 # https://www.casact.org/sites/default/files/old/rpm_2013_handouts_paper_1497_handout_795_0.pdf
 # The prediction p is assumed to be on the projected basis (exp(pred_linear))
-# Derivative is w.r.t to β on the linear basis
+# Derivative is w.r.t. β on the linear basis
 ###################################
 function update_∇!(::Type{PoissonDev}, ∇¹, ∇², x, y, p, w, feat)
     ∇1, ∇2 = zero(eltype(p)), zero(eltype(p))
@@ -100,7 +100,7 @@ end
 # Deviance = 2 * (log(μ/y) + y/μ - 1)
 # https://www.casact.org/sites/default/files/old/rpm_2013_handouts_paper_1497_handout_795_0.pdf
 # The prediction p is assumed to be on the projected basis (exp(pred_linear))
-# Derivative is w.r.t to β on the linear basis
+# Derivative is w.r.t. β on the linear basis
 ###################################
 function update_∇!(::Type{GammaDev}, ∇¹, ∇², x, y, p, w, feat)
     ∇1, ∇2 = zero(eltype(p)), zero(eltype(p))
@@ -128,7 +128,7 @@ end
 # Deviance = 2 * (y²⁻ᵖ/(1-p)(2-p) - yμ¹⁻ᵖ/(1-p) + μ²⁻ᵖ/(2-p))
 # https://www.casact.org/sites/default/files/old/rpm_2013_handouts_paper_1497_handout_795_0.pdf
 # The prediction p is assumed to be on the projected basis (exp(pred_linear))
-# Derivative is w.r.t to β on the linear basis
+# Derivative is w.r.t. β on the linear basis
 ###################################
 function update_∇!(::Type{TweedieDev}, ∇¹, ∇², x, y, p, w, feat)
     rho = eltype(p)(1.5)

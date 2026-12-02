@@ -4,7 +4,7 @@ import Base.Threads: @threads
 import Tables
 
 import ..EvoLinear: EvoLinearTypes
-import ..EvoLinear.Metrics: metric_dict
+import ..EvoLinear.Metrics: get_metric
 
 export CallBack, init_logger, update_logger!
 
@@ -26,7 +26,7 @@ function CallBack(
     T = Float32
     nobs = Tables.DataAPI.nrow(deval)
     nfeats = length(feature_names)
-    feval = metric_dict[config.metric]
+    feval = get_metric(config.metric, config)
 
     x = zeros(T, nobs, nfeats)
     @threads for j in axes(x, 2)
@@ -42,11 +42,12 @@ function CallBack(
 end
 
 
-function init_logger(; metric, maximise, early_stopping_rounds)
+function init_logger(; metric, maximise, early_stopping_rounds, early_stopping_tolerance=0.0)
     logger = Dict(
         :name => String(metric),
         :maximise => maximise,
         :early_stopping_rounds => early_stopping_rounds,
+        :early_stopping_tolerance => early_stopping_tolerance,
         :nrounds => 0,
         :iter => Int[],
         :metrics => Float32[],
@@ -68,8 +69,10 @@ function update_logger!(logger, m, cb, iter)
     if iter == 0
         logger[:best_metric] = metric
     else
-        if (logger[:maximise] && metric > logger[:best_metric]) ||
-           (!logger[:maximise] && metric < logger[:best_metric])
+        tol = logger[:early_stopping_tolerance]
+        improved = logger[:maximise] ? (metric > logger[:best_metric] + tol) :
+                                       (metric < logger[:best_metric] - tol)
+        if improved
             logger[:best_metric] = metric
             logger[:best_iter] = iter
             logger[:iter_since_best] = 0

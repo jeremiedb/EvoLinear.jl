@@ -14,7 +14,7 @@ end
     EvoLinearRegressor(; kwargs...)
 
 
-A model type for constructing a EvoLinearRegressor, based on [EvoLinear.jl](https://github.com/jeremiedb/EvoLinear.jl), and implementing both an internal API and the MLJ model interface.
+A model type for constructing an EvoLinearRegressor, based on [EvoLinear.jl](https://github.com/jeremiedb/EvoLinear.jl), and implementing both an internal API and the MLJ model interface.
 
 # Keyword arguments
 
@@ -30,14 +30,14 @@ A model type for constructing a EvoLinearRegressor, based on [EvoLinear.jl](http
 - `nrounds=10`: maximum number of training rounds.
 - `eta=1`: Learning rate. Typically in the range `[1e-2, 1]`.
 - `L1=0`: Regularization penalty applied by shrinking to 0 weight update if update is < L1. No penalty if update > L1. Results in sparse feature selection. Typically in the `[0, 1]` range on normalized features.
-- `L2=0`: Regularization penalty applied to the squared of the weight update value. Restricts large parameter values. Typically in the `[0, 1]` range on normalized features.
+- `L2=0`: Regularization penalty applied to the square of the weight update value. Restricts large parameter values. Typically in the `[0, 1]` range on normalized features.
 - `rng=123`: random seed. Not used at the moment.
-- `updater=:all`: training method. Only `:all` is supported at the moment. Gradients for each feature are computed simultaneously, then bias is updated based on all features update. 
+- `updater=:all`: training method. Only `:all` is supported at the moment. Gradients for each feature are computed simultaneously, then bias is updated based on all feature updates. 
 - `device=:cpu`: Only `:cpu` is supported at the moment.
 
 # Internal API
 
-Do `config = EvoLinearRegressor()` to construct an hyper-parameter struct with default hyper-parameters.
+Use `config = EvoLinearRegressor()` to construct a hyperparameter struct with default hyperparameters.
 Provide keyword arguments as listed above to override defaults, for example:
 
 ```julia
@@ -55,7 +55,7 @@ m = fit(config; x, y, w)
 
 ## Inference
 
-Fitted results is an `EvoLinearModel` which acts as a prediction function when passed a features matrix as argument.  
+The fitted result is an `EvoLinearModel` which acts as a prediction function when passed a feature matrix as an argument.  
 
 ```julia
 preds = m(x)
@@ -69,14 +69,14 @@ From MLJ, the type can be imported using:
 EvoLinearRegressor = @load EvoLinearRegressor pkg=EvoLinear
 ```
 
-Do `model = EvoLinearRegressor()` to construct an instance with default hyper-parameters.
-Provide keyword arguments to override hyper-parameter defaults, as in `EvoLinearRegressor(loss=...)`.
+Use `model = EvoLinearRegressor()` to construct an instance with default hyperparameters.
+Provide keyword arguments to override hyperparameter defaults, as in `EvoLinearRegressor(loss=...)`.
 
 ## Training model
 
 In MLJ or MLJBase, bind an instance `model` to data with `mach = machine(model, X, y)` where: 
 
-- `X`: any table of input features (eg, a `DataFrame`) whose columns
+- `X`: any table of input features (e.g., a `DataFrame`) whose columns
   each have one of the following element scitypes: `Continuous`,
   `Count`, or `<:OrderedFactor`; check column scitypes with `schema(X)`
 - `y`: is the target, which can be any `AbstractVector` whose element
@@ -95,7 +95,7 @@ Train the machine using `fit!(mach, rows=...)`.
 
 The fields of `fitted_params(mach)` are:
 
-- `:fitresult`: the `EvoLinearModel` object returned by EvoLnear.jl fitting algorithm.
+- `:fitresult`: the `EvoLinearModel` object returned by the EvoLinear.jl fitting algorithm.
 
 ## Report
 
@@ -108,7 +108,7 @@ The fields of `report(mach)` are:
 """
 function EvoLinearRegressor(; kwargs...)
 
-    # defaults arguments
+    # default arguments
     args = Dict{Symbol,Any}(
         :loss => :mse,
         :updater => :all,

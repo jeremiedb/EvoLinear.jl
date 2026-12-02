@@ -19,13 +19,13 @@ Random.seed!(123)
 
 ## Preprocessing
 
-A first step in data processing is to prepare the input features in a model compatible format. 
+A first step in data processing is to prepare the input features in a model-compatible format. 
 
-EvoLinear's Tables API supports input that are either `Real` (incl. `Bool`) or `Categorical`. `Bool` variables are treated as unordered, 2-levels categorical variables.
+EvoLinear's Tables API supports inputs that are either `Real` (incl. `Bool`) or `Categorical`. `Bool` variables are treated as unordered, 2-level categorical variables.
 A recommended approach for `String` features such as `Sex` is to convert them into an unordered `Categorical`. 
 
-For dealing with features with missing values such as `Age`, a common approach is to first create an `Bool` indicator variable capturing the info on whether a value is missing.
-Then, the missing values can be imputed (replaced by some default values such as `mean` or `median`, or more sophisticated approach such as predictions from another model).
+For dealing with features with missing values such as `Age`, a common approach is to first create a `Bool` indicator variable capturing the information on whether a value is missing.
+Then, the missing values can be imputed (replaced by some default values such as `mean` or `median`, or using a more sophisticated approach such as predictions from another model).
 
 ```julia
 df = MLDatasets.Titanic().dataframe

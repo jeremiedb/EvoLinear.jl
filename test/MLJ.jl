@@ -1,6 +1,7 @@
 using EvoLinear: logit, sigmoid
 using StatsBase: sample
 using MLJBase
+using Random: Xoshiro
 
 ##################################################
 ### Regression - small data
@@ -60,3 +61,34 @@ model.L2 = 0.1
 model.nrounds += 2
 MLJBase.update(model, 2, f, c, data...)
 MLJBase.update(model, 2, f, c, data...)
+
+@testset "update cold restart" begin
+    rng = Xoshiro(42)
+    X = MLJBase.table(rand(rng, 40, 3))
+    y = rand(rng, 40)
+    w = rand(rng, 40)
+
+    model = EvoLinearRegressor(; nrounds=3, eta=0.5, L2=0)
+    data = MLJBase.reformat(model, X, y, w)
+    f, c, r = MLJBase.fit(model, 0, data...)
+    @test r.features == r.names
+    @test f.info[:nrounds] == 3
+    p0 = MLJBase.predict(model, f, X)
+
+    model2 = EvoLinearRegressor(; nrounds=3, eta=0.5, L2=1)
+    f2, _, _ = MLJBase.update(model2, 0, f, c, data...)
+    f3, _, _ = MLJBase.fit(model2, 0, data...)
+    p2 = MLJBase.predict(model2, f2, X)
+    @test p2 ≈ MLJBase.predict(model2, f3, X)
+    @test !(p2 ≈ p0)
+
+    model3 = EvoLinearRegressor(; nrounds=1, eta=0.5, L2=0)
+    f4, _, _ = MLJBase.update(model3, 0, f, c, data...)
+    @test f4.info[:nrounds] == 1
+
+    model4 = EvoLinearRegressor(; nrounds=5, eta=0.5, L2=0)
+    f5, _, _ = MLJBase.update(model4, 0, f, c, data...)
+    f6, _, _ = MLJBase.fit(model4, 0, data...)
+    @test f5.info[:nrounds] == 5
+    @test MLJBase.predict(model4, f5, X) ≈ MLJBase.predict(model4, f6, X)
+end
