@@ -1,6 +1,7 @@
 module Metrics
 
 using LoopVectorization
+using ..Losses: Huber, Tweedie
 
 export Metric, metric_dict, is_maximise, get_metric, HuberMetric, TweedieMetric
 
@@ -14,32 +15,36 @@ struct PoissonMetric <: Metric end
 struct GammaMetric <: Metric end
 
 """
-    TweedieMetric(ρ=1.5)
+    TweedieMetric(; rho=1.5)
     (m::TweedieMetric)(p, y)
     (m::TweedieMetric)(p, y, w)
 
-Tweedie deviance at power `ρ`.
+Tweedie deviance at power `1 < rho < 2`.
+Keyword construction uses the same validation and `Float32` storage as the `Tweedie` loss.
+Generated positional and typed constructors are low-level, unvalidated paths.
 𝐷 = 2 * (y²⁻ʳʰᵒ/(1-rho)(2-rho) - yμ¹⁻ʳʰᵒ/(1-rho) + μ²⁻ʳʰᵒ/(2-rho))
 
 # Arguments
 
-- `p`: predicted value. Assumes that p is on a projected basis (ie. in the `[0-Inf]` range).
+- `p`: predicted value. Assumes that p is on a projected basis (i.e., in the `[0-Inf]` range).
 - `y`: observed target variable.
 - `w`: vector of weights.
 """
 struct TweedieMetric{T<:AbstractFloat} <: Metric
-    ρ::T
+    rho::T
 end
-TweedieMetric(ρ::Real=1.5f0) = TweedieMetric{Float32}(Float32(ρ))
+TweedieMetric(; rho::Real=1.5f0) = TweedieMetric{Float32}(Tweedie(; rho).rho)
 
 """
-    HuberMetric(δ=1)
+    HuberMetric(; delta=1)
     (m::HuberMetric)(p, y)
     (m::HuberMetric)(p, y, w)
 
 Huber evaluation metric, on the same scale as squared error.
-Residuals within `δ` contribute `r²`. Larger residuals contribute `2 δ |r| - δ²`.
-`δ` is a positive threshold, in the units of `y`.
+Residuals within `delta` contribute `r²`. Larger residuals contribute `2 * delta * |r| - delta²`.
+`delta` is a positive threshold, in the units of `y`.
+Keyword construction uses the same validation and `Float32` storage as the `Huber` loss.
+Generated positional and typed constructors are low-level, unvalidated paths.
 
 # Arguments
 
@@ -48,13 +53,9 @@ Residuals within `δ` contribute `r²`. Larger residuals contribute `2 δ |r| - 
 - `w`: vector of weights.
 """
 struct HuberMetric{T<:AbstractFloat} <: Metric
-    δ::T
-    function HuberMetric{T}(δ::Real) where {T<:AbstractFloat}
-        δ > 0 || throw(ArgumentError("Huber δ must be positive. Got $δ."))
-        return new{T}(T(δ))
-    end
+    delta::T
 end
-HuberMetric(δ::Real=1) = HuberMetric{Float32}(δ)
+HuberMetric(; delta::Real=1f0) = HuberMetric{Float32}(Huber(; delta).delta)
 
 """
     mse(p, y)
@@ -88,7 +89,7 @@ end
     rmse(p, y)
     rmse(p, y, w)
 
-Root-Mean squared error evaluation metric.
+Root mean squared error evaluation metric.
 
 # Arguments
 
@@ -132,12 +133,12 @@ end
     logloss(p, y)
     logloss(p, y, w)
 
-Logloss evaluation metric.
+Log loss evaluation metric.
 ylog(p) + (1-y)log(1-p)
 
 # Arguments
 
-- `p`: predicted value. Assumes that p is on a projected basis (ie. in the `[0-1]` range).
+- `p`: predicted value. Assumes that p is on a projected basis (i.e., in the `[0-1]` range).
 - `y`: observed target variable.
 - `w`: vector of weights.
 """
@@ -168,7 +169,7 @@ Poisson deviance evaluation metric.
 
 # Arguments
 
-- `p`: predicted value. Assumes that p is on a projected basis (ie. in the `[0-Inf]` range).
+- `p`: predicted value. Assumes that p is on a projected basis (i.e., in the `[0-Inf]` range).
 - `y`: observed target variable.
 - `w`: vector of weights.
 """
@@ -199,7 +200,7 @@ Gamma deviance evaluation metric.
 
 # Arguments
 
-- `p`: predicted value. Assumes that p is on a projected basis (ie. in the `[0-Inf]` range).
+- `p`: predicted value. Assumes that p is on a projected basis (i.e., in the `[0-Inf]` range).
 - `y`: observed target variable.
 - `w`: vector of weights.
 """
@@ -223,11 +224,11 @@ end
     tweedie_deviance(p, y)
     tweedie_deviance(p, y, w)
 
-Tweedie deviance at the default power `ρ = 1.5`. Same evaluation as [`TweedieMetric`](@ref).
+Tweedie deviance at the default power `rho = 1.5`. Same evaluation as [`TweedieMetric`](@ref).
 """
 const tweedie_deviance = TweedieMetric()
 function (m::TweedieMetric)(p, y)
-    rho = eltype(p)(m.ρ)
+    rho = eltype(p)(m.rho)
     metric = zero(eltype(p))
     @turbo for i in eachindex(y)
         metric += 2 * (y[i]^(2 - rho) / (1 - rho) / (2 - rho) - y[i] * p[i]^(1 - rho) / (1 - rho) + p[i]^(2 - rho) / (2 - rho))
@@ -235,7 +236,7 @@ function (m::TweedieMetric)(p, y)
     return metric / length(p)
 end
 function (m::TweedieMetric)(p, y, w)
-    rho = eltype(p)(m.ρ)
+    rho = eltype(p)(m.rho)
     metric = zero(eltype(p))
     @turbo for i in eachindex(y)
         metric += 2 * (y[i]^(2 - rho) / (1 - rho) / (2 - rho) - y[i] * p[i]^(1 - rho) / (1 - rho) + p[i]^(2 - rho) / (2 - rho)) * w[i]
@@ -244,22 +245,22 @@ function (m::TweedieMetric)(p, y, w)
 end
 
 function (m::HuberMetric)(p, y)
-    δ = eltype(p)(m.δ)
+    delta = eltype(p)(m.delta)
     metric = zero(eltype(p))
     @turbo for i in eachindex(y)
         r = y[i] - p[i]
         ar = abs(r)
-        metric += ifelse(ar <= δ, r^2, 2 * δ * ar - δ^2)
+        metric += ifelse(ar <= delta, r^2, 2 * delta * ar - delta^2)
     end
     return metric / length(p)
 end
 function (m::HuberMetric)(p, y, w)
-    δ = eltype(p)(m.δ)
+    delta = eltype(p)(m.delta)
     metric = zero(eltype(p))
     @turbo for i in eachindex(y)
         r = y[i] - p[i]
         ar = abs(r)
-        metric += ifelse(ar <= δ, r^2, 2 * δ * ar - δ^2) * w[i]
+        metric += ifelse(ar <= delta, r^2, 2 * delta * ar - delta^2) * w[i]
     end
     return metric / sum(w)
 end
@@ -279,10 +280,12 @@ const metric_dict = Dict{Symbol,Metric}(
     get_metric(name, hp) -> Metric
 
 Metric instance for `name`. `hp` is the hyperparameter source.
-`HuberMetric` reads `hp.delta`. Other metrics take no parameters from `hp`.
+`HuberMetric` reads `hp.delta` and `TweedieMetric` reads `hp.rho`.
+Other metrics take no parameters from `hp`.
 """
 get_metric(name::Symbol, hp) = build_metric(metric_dict[name], hp)
-build_metric(::HuberMetric, hp) = HuberMetric(hp.delta)
+build_metric(::HuberMetric, hp) = HuberMetric(; delta=hp.delta)
+build_metric(::TweedieMetric, hp) = TweedieMetric(; rho=hp.rho)
 build_metric(m::Metric, hp) = m
 
 is_maximise(::Metric) = false

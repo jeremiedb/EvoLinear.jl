@@ -1,6 +1,6 @@
 # Regression on Boston Housing Dataset
 
-We will use the Boston Housing dataset, which is included in the MLDatasets package. It's derived from information collected by the U.S. Census Service concerning housing in the area of Boston. Target variable represents the median housing value.
+We will use the Boston Housing dataset, which is included in the MLDatasets package. It's derived from information collected by the U.S. Census Service concerning housing in the area of Boston. The target variable represents the median housing value.
 
 ## Getting started
 
@@ -62,7 +62,7 @@ m = EvoLinear.fit(
 
 ## Diagnosis
 
-Finally, we can get predictions by passing training and testing data to our model. We can then apply various evaluation metric, such as the MAE (mean absolute error):  
+Finally, we can get predictions by passing training and testing data to our model. We can then apply various evaluation metrics, such as the MAE (mean absolute error):  
 
 ```julia
 p_train = m(dtrain) .* _std .+ _mean

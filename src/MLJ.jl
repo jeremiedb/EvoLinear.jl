@@ -43,7 +43,7 @@ end
 
 predict(::EvoLinearRegressor, m::EvoLinearModel, A) = m(A)
 
-# For EarlyStopping.jl supportm
+# For EarlyStopping.jl support
 MMI.iteration_parameter(::Type{<:EvoLinearTypes}) = :nrounds
 
 # Metadata

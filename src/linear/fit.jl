@@ -47,7 +47,7 @@ end
         metric=:none,
         print_every_n=1)
 
-Provided a `config`, `EvoLinear.fit` takes `x` and `y` as features and target inputs, plus optionally `w` as weights and train a Linear boosted model.
+Given a `config`, `EvoLinear.fit` takes `x` and `y` as features and target inputs, plus optionally `w` as weights, and trains a linear boosted model.
 
 # Arguments
 - `config::EvoLinearRegressor`: 
@@ -55,8 +55,8 @@ Provided a `config`, `EvoLinear.fit` takes `x` and `y` as features and target in
 # Keyword arguments
 - `x::AbstractMatrix`: Features matrix. Dimensions are `[nobs, num_features]`.
 - `y::AbstractVector`: Vector of observed targets.
-- `w=nothing`: Vector of weights. Can be be either a `Vector` or `nothing`. If `nothing`, assumes a vector of 1s. 
-- `metric=nothing`: Evaluation metric to be tracked through each iteration. Default to `nothing`. Can be one of:
+- `w=nothing`: Vector of weights. Can be either a `Vector` or `nothing`. If `nothing`, assumes a vector of 1s. 
+- `metric=nothing`: Evaluation metric to be tracked through each iteration. Defaults to `nothing`. Can be one of:
 
     - `:mse`
     - `:logistic`

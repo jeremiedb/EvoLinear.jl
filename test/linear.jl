@@ -14,6 +14,62 @@
     m = EvoLinear.EvoLinearModel(EvoLinear.loss_types[:mse]; coef=rand(3), bias=rand(), info=Dict{Symbol,Any}())
 end
 
+@testset "Parameterized losses and metrics" begin
+    p = Float32[0.5, 2, 4]
+    y = Float32[0, 1, 2]
+    w = Float32[1, 3, 2]
+    g, h = similar(p), similar(p)
+
+    for (name, parameter, value) in ((:tweedie, :rho, 1.3), (:huber, :delta, 0.75))
+        config = Dict("loss" => String(name), String(parameter) => value)
+        learner = EvoLinearRegressor(; (Symbol(k) => v for (k, v) in config)...)
+        loss = EvoLinear.build_loss(learner)
+        metric = EvoLinear.get_metric(name, learner)
+        params = (; (parameter => value,)...)
+        loss_constructor = EvoLinear.loss_types[name]
+        metric_constructor = name == :tweedie ? EvoLinear.Metrics.TweedieMetric : EvoLinear.Metrics.HuberMetric
+        @test loss == loss_constructor(; params...)
+        @test metric == metric_constructor(; params...)
+        @test EvoLinear.build_loss((; loss=name, params...)) == loss
+        @test EvoLinear.get_metric(name, params) == metric
+        @test_throws MethodError loss_constructor(; typo=value)
+        @test_throws MethodError metric_constructor(; typo=value)
+        model = EvoLinearModel(name; coef=Float32[0], bias=0f0,
+            info=Dict{Symbol,Any}(), (parameter => value,)...)
+        @test getproperty(model.loss, parameter) ≈ value
+
+        value = Float32(value)
+        EvoLinear.residuals!(loss, g, h, y, p, w)
+        if name == :tweedie
+            rho = value
+            deviance = 2 .* (y .^ (2 - rho) ./ (1 - rho) ./ (2 - rho) .-
+                y .* p .^ (1 - rho) ./ (1 - rho) .+ p .^ (2 - rho) ./ (2 - rho))
+            @test g ≈ 2 .* (p .^ (2 - rho) .- y .* p .^ (1 - rho)) .* w
+            @test h ≈ 2 .* ((2 - rho) .* p .^ (2 - rho) .-
+                (1 - rho) .* y .* p .^ (1 - rho)) .* w
+        else
+            delta = value
+            r = p .- y
+            deviance = ifelse.(abs.(r) .<= delta, r .^ 2, 2 .* delta .* abs.(r) .- delta^2)
+            @test g ≈ 2 .* clamp.(r, -delta, delta) .* w
+            @test h ≈ ifelse.(abs.(r) .<= delta, 2 .* w, 0)
+        end
+        @test metric(p, y) ≈ sum(deviance) / length(y)
+        @test metric(p, y, w) ≈ sum(deviance .* w) / sum(w)
+    end
+
+    learner = EvoLinearRegressor(loss=:mse, metric=:tweedie, rho=1.7)
+    @test EvoLinear.build_loss(learner) == EvoLinear.MSE()
+    metric = EvoLinear.get_metric(learner.metric, learner)
+    @test metric(p, y) ≈ EvoLinear.Metrics.TweedieMetric(; rho=1.7)(p, y)
+
+    for constructor in (EvoLinear.Tweedie, EvoLinear.Metrics.TweedieMetric)
+        for rho in (1, 2, NaN, Inf, 1 + eps(Float64))
+            @test_throws ArgumentError constructor(; rho)
+        end
+    end
+end
+
 @testset "MSE" begin
     seed!(121)
     nobs = 100_000
@@ -248,19 +304,22 @@ end
     @test m_loc.bias ≈ 1 / 7
     @test m_loc.coef[1] == 0
 
-    @test m_h.loss == EvoLinear.Huber(1f6)
+    @test m_h.loss == EvoLinear.Huber(; delta=1f6)
     @test m_mse.loss == EvoLinear.MSE()
-    @test m_loc.loss == EvoLinear.Huber(1)
+    @test m_loc.loss == EvoLinear.Huber(; delta=1)
 
     p = Float32[0.5, 2]
     yy = zeros(Float32, 2)
-    huber = EvoLinear.Metrics.HuberMetric(1)
+    huber = EvoLinear.Metrics.HuberMetric(; delta=1)
     @test huber(p, yy) ≈ (0.25 + 3) / 2
     w = Float32[1, 3]
     @test huber(p, yy, w) ≈ (0.25 + 9) / 4
     @test huber(p, yy, ones(Float32, 2)) ≈ huber(p, yy)
-    @test_throws ArgumentError EvoLinear.Huber(0)
-    @test_throws ArgumentError EvoLinear.Metrics.HuberMetric(0)
+    for constructor in (EvoLinear.Huber, EvoLinear.Metrics.HuberMetric)
+        for delta in (0, 0f0, -1.0, NaN, nextfloat(0.0))
+            @test_throws ArgumentError constructor(; delta)
+        end
+    end
     @test_throws ErrorException EvoLinearRegressor(loss=:huber, delta=0)
     @test_throws ErrorException EvoLinearRegressor(loss=:huber, delta=-1)
 end

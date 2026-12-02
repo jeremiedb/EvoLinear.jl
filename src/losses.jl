@@ -14,29 +14,37 @@ struct Poisson <: Loss end
 struct Gamma <: Loss end
 
 """
-    Tweedie(ρ=1.5)
+    Tweedie(; rho=1.5)
 
-Tweedie deviance on the log link, at power `ρ`.
+Tweedie deviance on the log link, at power `1 < rho < 2`.
+Keyword construction validates and stores `rho` as `Float32`.
+Generated positional and typed constructors are low-level, unvalidated paths.
 """
 struct Tweedie{T<:AbstractFloat} <: Loss
-    ρ::T
+    rho::T
 end
-Tweedie(ρ::Real=1.5f0) = Tweedie{Float32}(Float32(ρ))
+function Tweedie(; rho::Real=1.5f0)
+    rho = Float32(rho)
+    1 < rho < 2 || throw(ArgumentError("Tweedie rho must be between 1 and 2. Got $rho."))
+    return Tweedie{Float32}(rho)
+end
 
 """
-    Huber(δ=1)
+    Huber(; delta=1)
 
-Huber loss on the same scale as squared error. `δ` is the threshold, in the units of `y`.
-Residuals at most `δ` use squared error. Larger residuals are linear.
+Huber loss on the same scale as squared error. `delta` is the threshold, in the units of `y`.
+Residuals at most `delta` use squared error. Larger residuals are linear.
+Keyword construction validates and stores `delta` as `Float32`.
+Generated positional and typed constructors are low-level, unvalidated paths.
 """
 struct Huber{T<:AbstractFloat} <: Loss
-    δ::T
-    function Huber{T}(δ::Real) where {T<:AbstractFloat}
-        δ > 0 || throw(ArgumentError("Huber δ must be positive. Got $δ."))
-        return new{T}(T(δ))
-    end
+    delta::T
 end
-Huber(δ::Real=1) = Huber{Float32}(δ)
+function Huber(; delta::Real=1f0)
+    delta = Float32(delta)
+    delta > 0 || throw(ArgumentError("Huber delta must be positive. Got $delta."))
+    return Huber{Float32}(delta)
+end
 
 const loss_types = Dict(
     :mse => MSE,
@@ -52,10 +60,11 @@ const loss_types = Dict(
 
 Loss instance for a hyperparameter source `hp` with a `loss` name.
 Parameterized losses read their own fields from `hp`. `Huber` reads `hp.delta`.
-`Tweedie` uses its default `ρ`.
+`Tweedie` reads `hp.rho`.
 """
 build_loss(hp) = build_loss(loss_types[hp.loss], hp)
-build_loss(::Type{Huber}, hp) = Huber(hp.delta)
+build_loss(::Type{Huber}, hp) = Huber(; delta=hp.delta)
+build_loss(::Type{Tweedie}, hp) = Tweedie(; rho=hp.rho)
 build_loss(::Type{L}, hp) where {L<:Loss} = L()
 
 """
@@ -77,7 +86,7 @@ Per-row gradient and curvature at the projected mean `p`.
 The diagonal curvature is [`accumulate_diag!`](@ref). `p` is on the mean
 scale: identity, sigmoid, or `exp`.
 
-`loss` carries its own parameters. `Huber` holds `δ`. `Tweedie` holds `ρ`.
+`loss` carries its own parameters. `Huber` holds `delta`. `Tweedie` holds `rho`.
 """
 function residuals! end
 
@@ -122,24 +131,24 @@ function residuals!(::Gamma, g, h, y, p, w)
 end
 
 # Huber, on the same scale as squared error.
-# |p - y| ≤ δ: g = 2(p - y)w, h = 2w. Beyond δ: g = 2δ sign(p - y) w, h = 0.
+# |p - y| ≤ delta: g = 2(p - y)w, h = 2w. Beyond delta: g = 2delta sign(p - y) w, h = 0.
 function residuals!(loss::Huber, g, h, y, p, w)
-    δ = eltype(p)(loss.δ)
+    delta = eltype(p)(loss.delta)
     two = eltype(p)(2)
     z = zero(eltype(p))
     @turbo for i in eachindex(y)
         r = p[i] - y[i]
         ar = abs(r)
-        slope = ifelse(r >= 0, δ, -δ)
-        g[i] = ifelse(ar <= δ, two * r, two * slope) * w[i]
-        h[i] = ifelse(ar <= δ, two * w[i], z)
+        slope = ifelse(r >= 0, delta, -delta)
+        g[i] = ifelse(ar <= delta, two * r, two * slope) * w[i]
+        h[i] = ifelse(ar <= delta, two * w[i], z)
     end
     return nothing
 end
 
-# Tweedie deviance at ρ, on the log link. p = exp(η).
+# Tweedie deviance at rho, on the log link. p = exp(η).
 function residuals!(loss::Tweedie, g, h, y, p, w)
-    rho = eltype(p)(loss.ρ)
+    rho = eltype(p)(loss.rho)
     @turbo for i in eachindex(y)
         p2 = p[i]^(2 - rho)
         p1 = p[i]^(1 - rho)

@@ -17,7 +17,7 @@
 [cov-url]: https://app.codecov.io/github/jeremiedb/evolinear.jl
 
 ML library implementing linear boosting with L1 and L2 regularization.
-For tree based boosting, consider [EvoTrees.jl](https://github.com/Evovest/EvoTrees.jl).
+For tree-based boosting, consider [EvoTrees.jl](https://github.com/Evovest/EvoTrees.jl).
 
 ## Installation
 
@@ -35,9 +35,9 @@ pkg> add https://github.com/jeremiedb/EvoLinear.jl
 
 ## Getting started
 
-Define a learner with `EvoLinearRegressor`. This objects holds the hyper-paramters of the model. 
+Define a learner with `EvoLinearRegressor`. This object holds the hyperparameters of the model. 
 
-Then `EvoLinear.fit` trains a model defined in the learner on a `Tables` compatible objects. The features, target and optionally weight variable names must be specified. 
+Then `EvoLinear.fit` trains a model defined in the learner on a `Tables`-compatible object. The feature, target, and optional weight variable names must be specified. 
 
 ```julia
 using EvoLinear, DataFrames
