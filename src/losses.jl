@@ -83,7 +83,7 @@ hessian_constant(::Loss) = false
 Per-row gradient and curvature at the projected mean `p`.
 
 `gᵢ = ∂L/∂ηᵢ · wᵢ` and `hᵢ = ∂²L/∂ηᵢ² · wᵢ`. Feature gradients are `X′ g`.
-The diagonal curvature is [`accumulate_diag!`](@ref). `p` is on the mean
+The diagonal curvature is [`accumulate_diag!`](@ref EvoLinear.Losses.accumulate_diag!). `p` is on the mean
 scale: identity, sigmoid, or `exp`.
 
 `loss` carries its own parameters. `Huber` holds `delta`. `Tweedie` holds `rho`.
